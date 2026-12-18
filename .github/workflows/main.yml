@@ -2,33 +2,25 @@ name: Oracle Stack Apply Poller
 
 on:
   schedule:
+    # Har 6 ghante me ek run (script andar 5.5 ghante tak Apply try karta hai)
     - cron: '0 */6 * * *'
-  workflow_dispatch:
+  workflow_dispatch: # Manual run ke liye
 
+# Workflow ko repo me kuch likhne ki permission nahi hai
 permissions:
   contents: read
 
 jobs:
   stack-apply:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - account: mumbai
-            label: Mumbai
-            stack_name: instance-20261217-2204
-            config_secret: MUMBAI_OCI_CONFIG
-            key_secret: MUMBAI_OCI_KEY
-          - account: hyderabad
-            label: Hyderabad
-            stack_name: instance-20261218-1321
-            config_secret: HYDERABAD_OCI_CONFIG
-            key_secret: HYDERABAD_OCI_KEY
-    name: Stack Apply (${{ matrix.label }})
+    # Dono Oracle account ek hi job me alag thread par chalenge.
+    # Isse GitHub minutes aadhe lagenge aur Telegram command
+    # (/gap 7, /mumbai 7, /status) ek hi jagah se dono ko control karega.
+    name: Stack Apply (Mumbai + Hyderabad)
     runs-on: ubuntu-latest
     timeout-minutes: 350
+    # Ek time par sirf ek run; agla schedule queue me lag jayega
     concurrency:
-      group: oracle-stack-apply-${{ matrix.account }}
+      group: oracle-stack-apply
       cancel-in-progress: false
     steps:
       - name: Checkout Repo
@@ -42,33 +34,41 @@ jobs:
       - name: Install OCI SDK
         run: pip install "oci>=2.140,<3"
 
-      - name: Setup OCI Credentials
+      - name: Setup OCI Credentials (dono account)
         env:
-          OCI_CONFIG_DATA: ${{ secrets[matrix.config_secret] }}
-          OCI_KEY_DATA: ${{ secrets[matrix.key_secret] }}
+          MUMBAI_CONFIG: ${{ secrets.MUMBAI_OCI_CONFIG }}
+          MUMBAI_KEY: ${{ secrets.MUMBAI_OCI_KEY }}
+          HYDERABAD_CONFIG: ${{ secrets.HYDERABAD_OCI_CONFIG }}
+          HYDERABAD_KEY: ${{ secrets.HYDERABAD_OCI_KEY }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         run: |
-          for var in OCI_CONFIG_DATA OCI_KEY_DATA TELEGRAM_BOT_TOKEN TELEGRAM_CHAT_ID; do
+          for var in MUMBAI_CONFIG MUMBAI_KEY HYDERABAD_CONFIG HYDERABAD_KEY TELEGRAM_BOT_TOKEN TELEGRAM_CHAT_ID; do
             if [ -z "${!var}" ]; then
               echo "::error::$var secret khali hai. Repo Settings > Secrets me set karo."
               exit 1
             fi
           done
           umask 077
-          mkdir -p /home/runner/.oci
-          printf '%s\n' "$OCI_KEY_DATA" > /home/runner/.oci/key.pem
-          printf '%s\n' "$OCI_CONFIG_DATA" > /home/runner/.oci/config
-          chmod 600 /home/runner/.oci/key.pem /home/runner/.oci/config
-          sed -i '/key_file/d' /home/runner/.oci/config
-          echo "key_file=/home/runner/.oci/key.pem" >> /home/runner/.oci/config
+          setup_account() {
+            # $1 = folder, $2 = config data, $3 = key data
+            mkdir -p "/home/runner/.oci/$1"
+            printf '%s\n' "$3" > "/home/runner/.oci/$1/key.pem"
+            printf '%s\n' "$2" > "/home/runner/.oci/$1/config"
+            chmod 600 "/home/runner/.oci/$1/key.pem" "/home/runner/.oci/$1/config"
+            sed -i '/key_file/d' "/home/runner/.oci/$1/config"
+            echo "key_file=/home/runner/.oci/$1/key.pem" >> "/home/runner/.oci/$1/config"
+          }
+          setup_account mumbai "$MUMBAI_CONFIG" "$MUMBAI_KEY"
+          setup_account hyderabad "$HYDERABAD_CONFIG" "$HYDERABAD_KEY"
 
-      - name: Stack par Apply try karo (2 min gap)
+      - name: Stack par Apply try karo (5 min gap, Telegram se control)
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          ACCOUNT_LABEL: ${{ matrix.label }}
-          STACK_NAME: ${{ matrix.stack_name }}
-          ALERT_ON_START: ${{ github.event_name == 'workflow_dispatch' }}
+          BOTH_ACCOUNTS: '1'
+          BASE_GAP_MINUTES: '5'
+          MUMBAI_STACK_NAME: instance-20261217-2204
+          HYDERABAD_STACK_NAME: instance-20261218-1321
           PYTHONUNBUFFERED: '1'
         run: python main.py
