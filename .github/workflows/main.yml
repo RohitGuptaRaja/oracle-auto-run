@@ -1,0 +1,74 @@
+name: Oracle Stack Apply Poller
+
+on:
+  schedule:
+    - cron: '0 */6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  stack-apply:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - account: mumbai
+            label: Mumbai
+            stack_name: instance-20261217-2204
+            config_secret: MUMBAI_OCI_CONFIG
+            key_secret: MUMBAI_OCI_KEY
+          - account: hyderabad
+            label: Hyderabad
+            stack_name: instance-20261218-1321
+            config_secret: HYDERABAD_OCI_CONFIG
+            key_secret: HYDERABAD_OCI_KEY
+    name: Stack Apply (${{ matrix.label }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    concurrency:
+      group: oracle-stack-apply-${{ matrix.account }}
+      cancel-in-progress: false
+    steps:
+      - name: Checkout Repo
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install OCI SDK
+        run: pip install "oci>=2.140,<3"
+
+      - name: Setup OCI Credentials
+        env:
+          OCI_CONFIG_DATA: ${{ secrets[matrix.config_secret] }}
+          OCI_KEY_DATA: ${{ secrets[matrix.key_secret] }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          for var in OCI_CONFIG_DATA OCI_KEY_DATA TELEGRAM_BOT_TOKEN TELEGRAM_CHAT_ID; do
+            if [ -z "${!var}" ]; then
+              echo "::error::$var secret khali hai. Repo Settings > Secrets me set karo."
+              exit 1
+            fi
+          done
+          umask 077
+          mkdir -p /home/runner/.oci
+          printf '%s\n' "$OCI_KEY_DATA" > /home/runner/.oci/key.pem
+          printf '%s\n' "$OCI_CONFIG_DATA" > /home/runner/.oci/config
+          chmod 600 /home/runner/.oci/key.pem /home/runner/.oci/config
+          sed -i '/key_file/d' /home/runner/.oci/config
+          echo "key_file=/home/runner/.oci/key.pem" >> /home/runner/.oci/config
+
+      - name: Stack par Apply try karo (2 min gap)
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          ACCOUNT_LABEL: ${{ matrix.label }}
+          STACK_NAME: ${{ matrix.stack_name }}
+          ALERT_ON_START: ${{ github.event_name == 'workflow_dispatch' }}
+          PYTHONUNBUFFERED: '1'
+        run: python main.py
