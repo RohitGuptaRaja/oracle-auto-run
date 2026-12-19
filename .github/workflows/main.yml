@@ -37,4 +37,4 @@ jobs:
       - name: Run Capacity Script (2 OCPU / 12GB - 61s Loop)
         env:
           SSH_PUBLIC_KEY: ${{ secrets.SSH_PUBLIC_KEY }}
-        run: python main.py
+        run: python -u main.py
