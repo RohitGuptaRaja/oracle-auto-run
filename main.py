@@ -43,14 +43,14 @@ print(f"Using Image: {images[0].display_name}")
 
 ssh_key = os.environ.get("SSH_PUBLIC_KEY", "").strip()
 
-# 5.5 hours duration (har 61 sec me 1 attempt)
+# 5.5 hours duration (har 100 sec me 1 attempt)
 max_duration = int(5.5 * 3600)
 start_time = time.time()
 
 attempt = 1
 success = False
 
-print("\n🚀 Starting Poller: 2 OCPU, 12 GB RAM | Har 61 seconds me 1 attempt...\n")
+print("\n🚀 Starting Poller: 2 OCPU, 12 GB RAM | Har 100 seconds me 1 attempt...\n")
 
 while time.time() - start_time < max_duration:
     for ad_name in ad_names:
@@ -97,8 +97,8 @@ while time.time() - start_time < max_duration:
 
         attempt += 1
 
-        print("  ⏳ Waiting 61 seconds for next attempt...\n")
-        time.sleep(61)
+        print("  ⏳ Waiting 100 seconds for next attempt...\n")
+        time.sleep(100)
 
     if success:
         break
