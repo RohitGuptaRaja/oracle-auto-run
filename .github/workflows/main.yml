@@ -62,12 +62,12 @@ jobs:
           setup_account mumbai "$MUMBAI_CONFIG" "$MUMBAI_KEY"
           setup_account hyderabad "$HYDERABAD_CONFIG" "$HYDERABAD_KEY"
 
-      - name: Stack par Apply try karo (5 min gap, Telegram se control)
+      - name: Stack par Apply try karo (10 min gap, Telegram se control)
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           BOTH_ACCOUNTS: '1'
-          BASE_GAP_MINUTES: '5'
+          BASE_GAP_MINUTES: '10'
           MUMBAI_STACK_NAME: instance-20261217-2204
           HYDERABAD_STACK_NAME: instance-20261218-1321
           PYTHONUNBUFFERED: '1'
