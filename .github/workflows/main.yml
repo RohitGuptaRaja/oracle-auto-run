@@ -1,27 +1,14 @@
-name: Oracle Stack Apply Poller
+name: Oracle ARM Capacity Poller
 
 on:
   schedule:
-    # Har 6 ghante me ek run (script andar 5.5 ghante tak Apply try karta hai)
+    # Har 6 ghante me restart hoga (24/7 continuous cycle)
     - cron: '0 */6 * * *'
-  workflow_dispatch: # Manual run ke liye
-
-# Workflow ko repo me kuch likhne ki permission nahi hai
-permissions:
-  contents: read
+  workflow_dispatch: # Manual run karne ke liye
 
 jobs:
-  stack-apply:
-    # Dono Oracle account ek hi job me alag thread par chalenge.
-    # Isse GitHub minutes aadhe lagenge aur Telegram command
-    # (/gap 7, /mumbai 7, /status) ek hi jagah se dono ko control karega.
-    name: Stack Apply (Mumbai + Hyderabad)
+  poll-capacity:
     runs-on: ubuntu-latest
-    timeout-minutes: 350
-    # Ek time par sirf ek run; agla schedule queue me lag jayega
-    concurrency:
-      group: oracle-stack-apply
-      cancel-in-progress: false
     steps:
       - name: Checkout Repo
         uses: actions/checkout@v4
@@ -29,46 +16,25 @@ jobs:
       - name: Setup Python
         uses: actions/setup-python@v5
         with:
-          python-version: '3.12'
+          python-version: '3.11'
 
       - name: Install OCI SDK
-        run: pip install "oci>=2.140,<3"
+        run: pip install oci
 
-      - name: Setup OCI Credentials (dono account)
+      - name: Setup OCI Credentials
         env:
-          MUMBAI_CONFIG: ${{ secrets.MUMBAI_OCI_CONFIG }}
-          MUMBAI_KEY: ${{ secrets.MUMBAI_OCI_KEY }}
-          HYDERABAD_CONFIG: ${{ secrets.HYDERABAD_OCI_CONFIG }}
-          HYDERABAD_KEY: ${{ secrets.HYDERABAD_OCI_KEY }}
-          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          OCI_CONFIG_DATA: ${{ secrets.OCI_CONFIG }}
+          OCI_KEY_DATA: ${{ secrets.OCI_KEY }}
         run: |
-          for var in MUMBAI_CONFIG MUMBAI_KEY HYDERABAD_CONFIG HYDERABAD_KEY TELEGRAM_BOT_TOKEN TELEGRAM_CHAT_ID; do
-            if [ -z "${!var}" ]; then
-              echo "::error::$var secret khali hai. Repo Settings > Secrets me set karo."
-              exit 1
-            fi
-          done
-          umask 077
-          setup_account() {
-            # $1 = folder, $2 = config data, $3 = key data
-            mkdir -p "/home/runner/.oci/$1"
-            printf '%s\n' "$3" > "/home/runner/.oci/$1/key.pem"
-            printf '%s\n' "$2" > "/home/runner/.oci/$1/config"
-            chmod 600 "/home/runner/.oci/$1/key.pem" "/home/runner/.oci/$1/config"
-            sed -i '/key_file/d' "/home/runner/.oci/$1/config"
-            echo "key_file=/home/runner/.oci/$1/key.pem" >> "/home/runner/.oci/$1/config"
-          }
-          setup_account mumbai "$MUMBAI_CONFIG" "$MUMBAI_KEY"
-          setup_account hyderabad "$HYDERABAD_CONFIG" "$HYDERABAD_KEY"
+          mkdir -p /home/runner/.oci
+          echo "$OCI_KEY_DATA" > /home/runner/.oci/key.pem
+          chmod 600 /home/runner/.oci/key.pem
+          echo "$OCI_CONFIG_DATA" > /home/runner/.oci/config
+          # Purani invalid key_file line hata kar exact valid path set karega:
+          sed -i '/key_file/d' /home/runner/.oci/config
+          echo "key_file=/home/runner/.oci/key.pem" >> /home/runner/.oci/config
 
-      - name: Stack par Apply try karo (10 min gap, Telegram se control)
+      - name: Run Capacity Script (2 OCPU / 12GB - 61s Loop)
         env:
-          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          BOTH_ACCOUNTS: '1'
-          BASE_GAP_MINUTES: '10'
-          MUMBAI_STACK_NAME: instance-20261217-2204
-          HYDERABAD_STACK_NAME: instance-20261218-1321
-          PYTHONUNBUFFERED: '1'
+          SSH_PUBLIC_KEY: ${{ secrets.SSH_PUBLIC_KEY }}
         run: python main.py
