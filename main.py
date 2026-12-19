@@ -361,6 +361,17 @@ def is_retryable_failure(text):
     ))
 
 
+def is_rate_limit_error(error):
+    """429 kabhi ServiceError, kabhi CircuitBreakerError ban kar aata hai."""
+    text = f"{type(error).__name__} {error}".lower()
+    return (
+        getattr(error, "status", None) == 429
+        or "toomanyrequests" in text
+        or "too many requests" in text
+        or "circuitbreaker" in text
+    )
+
+
 def failure_reason(rm_client, job):
     """Job log se asli wajah nikalo (capacity wagera). Fail ho to khali."""
     try:
@@ -423,20 +434,21 @@ def run(rm_client, tenancy_id, stack_name,
     while now_fn() - start < max_duration:
         try:
             latest = latest_apply_job(rm_client, tenancy_id, stack.id)
-        except oci.exceptions.ServiceError as error:
-            if error.status == 429:
+        except Exception as error:
+            if is_rate_limit_error(error):
                 handle_rate_limit()
                 continue
-            state.status = "error par ruk gaya"
-            log(f"Ruk raha hu ({account_label}): [{error.status} {error.code}] "
-                f"{sanitize(error.message)}")
+            state.status = "error, phir try karega"
+            log(f"Latest job check fail ({account_label}): {sanitize(str(error))[:300]}")
             notify(
-                f"⚠️ Stack Apply poller ruk gaya\n"
+                f"⚠️ Apply check me error aaya, band nahi ho raha\n"
                 f"Account: {account_label}\n"
-                f"Error: [{error.status} {error.code}] {sanitize(error.message)}\n"
+                f"Error: {sanitize(str(error))[:300]}\n"
+                f"{state.current_minutes} minute baad phir try karega\n"
                 f"Time: {now_ist()}"
             )
-            return "error"
+            wait_gap(state, sleep_fn, now_fn)
+            continue
 
         if latest is not None and latest.lifecycle_state == "SUCCEEDED":
             state.status = "server ban gaya"
@@ -465,11 +477,11 @@ def run(rm_client, tenancy_id, stack_name,
         try:
             job = create_apply_job(rm_client, stack.id)
             state.reset()  # Apply job ban gaya, gap wapas base par
-        except oci.exceptions.ServiceError as error:
-            if error.status == 429 or "toomanyrequests" in (error.code or "").lower():
+        except Exception as error:
+            if is_rate_limit_error(error):
                 handle_rate_limit()
                 continue
-            if error.status == 409:
+            if getattr(error, "status", None) == 409:
                 log(f"Ek job pehle se chal raha hai ({account_label}, 409). Wait...")
                 notify(
                     f"ℹ️ Ek Apply job pehle se chal raha hai\n"
@@ -479,25 +491,25 @@ def run(rm_client, tenancy_id, stack_name,
                 )
                 wait_gap(state, sleep_fn, now_fn)
                 continue
-            state.status = "error par ruk gaya"
-            log(f"Ruk raha hu ({account_label}): [{error.status} {error.code}] "
-                f"{sanitize(error.message)}")
+            state.status = "error, phir try karega"
+            log(f"Apply create fail ({account_label}): {sanitize(str(error))[:300]}")
             notify(
-                f"⚠️ Stack Apply poller ruk gaya\n"
+                f"⚠️ Apply try me error aaya, band nahi ho raha\n"
                 f"Account: {account_label}\n"
-                f"Error: [{error.status} {error.code}] {sanitize(error.message)}\n"
-                f"Time: {now_ist()}\n"
-                f"Ye capacity error nahi hai, check karna padega."
+                f"Error: {sanitize(str(error))[:300]}\n"
+                f"{state.current_minutes} minute baad phir try karega\n"
+                f"Time: {now_ist()}"
             )
-            return "error"
+            wait_gap(state, sleep_fn, now_fn)
+            continue
 
         while now_fn() - start < max_duration:
             sleep_fn(JOB_POLL_SECONDS)
             try:
                 job = rm_client.get_job(job.id).data
-            except oci.exceptions.ServiceError as error:
+            except Exception as error:
                 log(f"Job status check fail ({account_label}): "
-                    f"[{error.status}] {sanitize(error.message)}")
+                    f"{sanitize(str(error))[:200]}")
                 continue
             log(f"Job status ({account_label}): {job.lifecycle_state}")
             if job.lifecycle_state == "SUCCEEDED":
@@ -602,11 +614,12 @@ def main():
                 telegram_chat_id=telegram_chat_id,
                 gap_state=states[label],
             )
-        except SystemExit as error:
+        except BaseException as error:
             results[label] = "error"
-            log(f"{label} ruk gaya: {error}")
+            log(f"{label} ruk gaya: {sanitize(str(error))[:300]}")
             send_telegram(telegram_token, telegram_chat_id,
-                          f"⚠️ {label} poller start nahi hua\nError: {error}\n"
+                          f"⚠️ {label} poller ruk gaya\n"
+                          f"Error: {sanitize(str(error))[:300]}\n"
                           f"Time: {now_ist()}")
 
     threads = [threading.Thread(target=worker, args=account)
