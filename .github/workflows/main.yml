@@ -3,8 +3,16 @@ name: Oracle ARM Capacity Poller
 on:
   schedule:
     # Har 6 ghante me restart hoga (24/7 continuous cycle)
-    - cron: '0 */6 * * *'
+    # Minute 17 rakha hai taaki ghante ke shuru wali bheed se bache
+    # aur run time par shuru ho (IST: 5:47, 11:47, 17:47, 23:47)
+    - cron: '17 */6 * * *'
   workflow_dispatch: # Manual run karne ke liye
+
+# Ek repo me do run kabhi saath nahi chalenge:
+# naya run shuru hote hi purana wala apne aap ruk jayega
+concurrency:
+  group: oracle-poller
+  cancel-in-progress: true
 
 jobs:
   poll-capacity:
@@ -34,7 +42,7 @@ jobs:
           sed -i '/key_file/d' /home/runner/.oci/config
           echo "key_file=/home/runner/.oci/key.pem" >> /home/runner/.oci/config
 
-      - name: Run Capacity Script (2 OCPU / 12GB - 61s Loop)
+      - name: Run Capacity Script (2 OCPU / 12GB Loop)
         env:
           SSH_PUBLIC_KEY: ${{ secrets.SSH_PUBLIC_KEY }}
         run: python -u main.py
